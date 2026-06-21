@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Interlaced Video Simulator v4</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #151a24;
+      --panel-2: #1d2533;
+      --line: #313b50;
+      --text: #eef3ff;
+      --muted: #aab5ca;
+      --accent: #e8eeff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 0 0, rgba(76, 108, 180, .2), transparent 34rem), var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main { width: min(1500px, calc(100vw - 28px)); margin: 0 auto; padding: 22px 0 36px; }
+    h1 { margin: 0 0 8px; font-size: clamp(22px, 3vw, 32px); letter-spacing: -.035em; }
+    .lead { margin: 0 0 16px; max-width: 1050px; color: var(--muted); line-height: 1.55; font-size: 14px; }
+    .controls {
+      position: sticky; top: 0; z-index: 10;
+      display: grid; grid-template-columns: repeat(12, 1fr); gap: 10px;
+      margin-bottom: 16px; padding: 12px;
+      border: 1px solid var(--line); border-radius: 16px;
+      background: rgba(21, 26, 36, .93); backdrop-filter: blur(10px);
+      box-shadow: 0 12px 34px rgba(0,0,0,.25);
+    }
+    .control {
+      grid-column: span 3; display: grid; gap: 7px; min-width: 0;
+      padding: 10px; border-radius: 12px; background: #101620; border: 1px solid rgba(255,255,255,.055);
+    }
+    .control.small { grid-column: span 2; }
+    .control.wide { grid-column: span 4; }
+    .control-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .control-title strong { color: var(--text); font-size: 13px; }
+    .value { color: var(--accent); font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; }
+    select, button {
+      width: 100%; padding: 8px 10px; color: var(--text); background: var(--panel-2);
+      border: 1px solid var(--line); border-radius: 10px; font: inherit;
+    }
+    button { cursor: pointer; }
+    button:hover { border-color: #637391; background: #263044; }
+    .button-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+    .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; font-size: 13px; }
+    .checks label { display: flex; gap: 7px; align-items: center; user-select: none; }
+    .panels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
+    .card { overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 17px; box-shadow: 0 16px 42px rgba(0,0,0,.2); }
+    .head { min-height: 110px; padding: 14px 15px 10px; background: linear-gradient(180deg, rgba(255,255,255,.035), transparent); border-bottom: 1px solid rgba(255,255,255,.055); }
+    h2 { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; font-size: 16px; letter-spacing: -.02em; }
+    .badge { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: #27344e; color: var(--accent); font-size: 12px; font-weight: 750; }
+    .head p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.48; }
+    canvas { display: block; width: 100%; aspect-ratio: 16 / 9; background: black; image-rendering: pixelated; image-rendering: crisp-edges; }
+    .status { margin-top: 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: rgba(21, 26, 36, .93); color: var(--muted); line-height: 1.65; font-size: 14px; }
+    .status b { color: var(--text); }
+    .status code { padding: 1px 5px; border: 1px solid #30384b; border-radius: 5px; background: #0e131c; color: var(--accent); }
+    @media (max-width: 1200px) {
+      .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .control, .control.small, .control.wide { grid-column: span 6; }
+    }
+    @media (max-width: 760px) {
+      main { width: calc(100vw - 18px); padding-top: 14px; }
+      .controls { position: static; grid-template-columns: 1fr; }
+      .control, .control.small, .control.wide { grid-column: auto; }
+      .panels { grid-template-columns: 1fr; }
+      .head { min-height: auto; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Interlaced Video Simulator v4</h1>
+  <p class="lead">
+    v4는 애니메이션 품질과 반응성을 우선한 버전입니다. 무거운 픽셀 단위 물리 모델 대신 Canvas의 선 단위 합성으로 구현해 움직임이 훨씬 부드럽고, CRT는 실제 화면처럼 별도 phosphor buffer에 시간 기반 잔광을 누적합니다.
+  </p>
+
+  <section class="controls">
+    <div class="control">
+      <div class="control-title"><strong>물체 속도</strong><span><span id="speedValue" class="value">520</span> px/s</span></div>
+      <input id="speed" type="range" min="0" max="1200" step="1" value="520" />
+    </div>
+    <div class="control">
+      <div class="control-title"><strong>CRT 잔광</strong><span><span id="persistenceValue" class="value">34</span> ms</span></div>
+      <input id="persistence" type="range" min="5" max="110" step="1" value="34" />
+    </div>
+    <div class="control">
+      <div class="control-title"><strong>패턴</strong><span class="value">source</span></div>
+      <select id="pattern">
+        <option value="card">문자 카드 + 경계</option>
+        <option value="bars">고대비 수직 막대</option>
+        <option value="diagonal">대각선 바</option>
+        <option value="ball">원형 물체</option>
+      </select>
+    </div>
+    <div class="control">
+      <div class="control-title"><strong>필드 순서</strong><span class="value">order</span></div>
+      <select id="fieldOrder">
+        <option value="tff">Top Field First</option>
+        <option value="bff">Bottom Field First</option>
+      </select>
+    </div>
+    <div class="control wide">
+      <div class="control-title"><strong>표시 옵션</strong><span class="value">view</span></div>
+      <div class="checks">
+        <label><input id="scanlines" type="checkbox" checked /> Scanline 강조</label>
+        <label><input id="labels" type="checkbox" checked /> 오버레이 표시</label>
+        <label><input id="lcdHold" type="checkbox" checked /> LCD 30p Hold</label>
+        <label><input id="motionTrail" type="checkbox" checked /> 원본 Motion Trail</label>
+      </div>
+    </div>
+    <div class="control small">
+      <div class="control-title"><strong>재생</strong><span id="timeValue" class="value">0.000s</span></div>
+      <div class="button-row">
+        <button id="pauseBtn">정지</button>
+        <button id="stepBtn">+1F</button>
+        <button id="resetBtn">Reset</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panels">
+    <article class="card"><div class="head"><h2><span class="badge">1</span> Progressive 원본</h2><p>모든 라인이 같은 시점입니다. 60p 기준 움직임을 보여줍니다.</p></div><canvas id="progressive" width="640" height="360"></canvas></article>
+    <article class="card"><div class="head"><h2><span class="badge">2</span> Interlaced Field 신호</h2><p>현재 필드에 해당하는 홀수/짝수 라인만 밝게 표시합니다.</p></div><canvas id="field" width="640" height="360"></canvas></article>
+    <article class="card"><div class="head"><h2><span class="badge">3</span> CRT 순차 주사</h2><p>필드를 한 장으로 합치지 않고, 주사선이 지나간 자리에 잔광이 남습니다.</p></div><canvas id="crt" width="640" height="360"></canvas></article>
+    <article class="card"><div class="head"><h2><span class="badge">4</span> LCD Weave</h2><p>서로 다른 시점의 두 필드를 한 프레임으로 붙입니다. 경계에서 combing이 생깁니다.</p></div><canvas id="weave" width="640" height="360"></canvas></article>
+    <article class="card"><div class="head"><h2><span class="badge">5</span> Bob Deinterlacing</h2><p>한 필드를 전체 프레임으로 늘립니다. 빗살은 줄지만 세로 해상도가 줄어듭니다.</p></div><canvas id="bob" width="640" height="360"></canvas></article>
+    <article class="card"><div class="head"><h2><span class="badge">6</span> Weave Edge 확대</h2><p>움직이는 경계만 크게 확대한 화면입니다. 줄마다 위치가 어긋나는 구조가 가장 잘 보입니다.</p></div><canvas id="zoom" width="640" height="360"></canvas></article>
+  </section>
+
+  <section class="status" id="status"></section>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  const W = 640;
+  const H = 360;
+  const FIELD_RATE = 60;
+  const FRAME_RATE = 30;
+  const FIELD_DT = 1 / FIELD_RATE;
+  const HALF_H = H / 2;
+
+  const $ = (id) => document.getElementById(id);
+  const ui = {
+    speed: $('speed'), speedValue: $('speedValue'),
+    persistence: $('persistence'), persistenceValue: $('persistenceValue'),
+    pattern: $('pattern'), fieldOrder: $('fieldOrder'),
+    scanlines: $('scanlines'), labels: $('labels'), lcdHold: $('lcdHold'), motionTrail: $('motionTrail'),
+    pauseBtn: $('pauseBtn'), stepBtn: $('stepBtn'), resetBtn: $('resetBtn'),
+    timeValue: $('timeValue'), status: $('status')
+  };
+
+  const canvas = {
+    progressive: $('progressive'), field: $('field'), crt: $('crt'),
+    weave: $('weave'), bob: $('bob'), zoom: $('zoom')
+  };
+  const c = {};
+  for (const [k, el] of Object.entries(canvas)) {
+    c[k] = el.getContext('2d', { alpha: false });
+    c[k].imageSmoothingEnabled = false;
+  }
+
+  function makeCanvas() {
+    const x = document.createElement('canvas');
+    x.width = W; x.height = H;
+    const cx = x.getContext('2d', { alpha: false });
+    cx.imageSmoothingEnabled = false;
+    return { canvas: x, ctx: cx };
+  }
+
+  const srcA = makeCanvas();
+  const srcB = makeCanvas();
+  const srcC = makeCanvas();
+  const crtPhosphor = makeCanvas();
+  const crtSource = makeCanvas();
+  const bobTemp = makeCanvas();
+
+  let simTime = 0;
+  let lastNow = 0;
+  let paused = false;
+  let lastCRTTime = 0;
+
+  function parityForField(fieldIndex) {
+    const evenFirst = ui.fieldOrder.value === 'tff';
+    if (evenFirst) return fieldIndex % 2 === 0 ? 0 : 1;
+    return fieldIndex % 2 === 0 ? 1 : 0;
+  }
+
+  function motionX(t) {
+    const speed = Number(ui.speed.value);
+    const amp = 245;
+    const center = W / 2;
+    if (speed === 0) return center - 90;
+    const f = speed / (2 * Math.PI * amp);
+    return center + amp * Math.sin(2 * Math.PI * f * t) - 95;
+  }
+
+  function drawBackground(ctx) {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#07090d');
+    g.addColorStop(1, '#111722');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = '#202838';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 40) { ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, H); }
+    for (let y = 0; y <= H; y += 40) { ctx.moveTo(0, y + .5); ctx.lineTo(W, y + .5); }
+    ctx.stroke();
+
+    ctx.fillStyle = '#1a2130';
+    ctx.fillRect(0, H - 42, W, 42);
+    ctx.fillStyle = '#9ba7bf';
+    ctx.font = '16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillText('continuous 60p source scene', 16, H - 16);
+  }
+
+  function drawObject(ctx, t, alpha = 1) {
+    const x = motionX(t);
+    const pattern = ui.pattern.value;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    if (pattern === 'card') {
+      const y = 112;
+      ctx.fillStyle = '#f0f3fa';
+      ctx.fillRect(x, y, 210, 124);
+      ctx.fillStyle = '#0b0d12';
+      ctx.fillRect(x + 22, y + 28, 166, 66);
+      ctx.fillStyle = '#f0f3fa';
+      for (let i = 0; i < 5; i++) ctx.fillRect(x + 40 + i * 28, y + 18, 12, 90);
+      ctx.fillStyle = '#151a24';
+      ctx.fillRect(x + 22, y + 72, 166, 12);
+      ctx.fillStyle = '#f0f3fa';
+      ctx.font = 'bold 26px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.fillText('MOVE', x + 70, y + 70);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + .5, y + .5, 209, 123);
+    }
+
+    if (pattern === 'bars') {
+      const y = 52;
+      ctx.fillStyle = '#f3f5fb';
+      ctx.fillRect(x, y, 280, 244);
+      for (let i = 0; i < 28; i++) {
+        ctx.fillStyle = i % 2 ? '#05070a' : '#f6f7fb';
+        ctx.fillRect(x + i * 10, y, 10, 244);
+      }
+      ctx.strokeStyle = '#dfe6ff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + .5, y + .5, 279, 243);
+    }
+
+    if (pattern === 'diagonal') {
+      ctx.translate(x + 108, 180);
+      ctx.rotate(-0.52);
+      ctx.fillStyle = '#f1f4fb';
+      ctx.fillRect(-180, -24, 360, 48);
+      ctx.fillStyle = '#111722';
+      for (let i = -170; i < 170; i += 38) ctx.fillRect(i, -24, 14, 48);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-180.5, -24.5, 361, 49);
+    }
+
+    if (pattern === 'ball') {
+      const cx = x + 105;
+      const cy = 180;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 72, 0, Math.PI * 2);
+      ctx.fillStyle = '#f1f4fb';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 38, 0, Math.PI * 2);
+      ctx.fillStyle = '#0b0d12';
+      ctx.fill();
+      ctx.strokeStyle = '#111722';
+      ctx.lineWidth = 7;
+      for (let i = -60; i <= 60; i += 30) {
+        ctx.beginPath();
+        ctx.moveTo(cx + i, cy - 68);
+        ctx.lineTo(cx + i + 34, cy + 68);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy, 72, 0, Math.PI * 2);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawScene(ctx, t, withTrail = false) {
+    drawBackground(ctx);
+    if (withTrail && ui.motionTrail.checked) {
+      drawObject(ctx, t - FIELD_DT * 3, .12);
+      drawObject(ctx, t - FIELD_DT * 2, .18);
+      drawObject(ctx, t - FIELD_DT, .26);
+    }
+    drawObject(ctx, t, 1);
+  }
+
+  function drawScanlineDarkening(ctx, alpha = .16) {
+    if (!ui.scanlines.checked) return;
+    ctx.save();
+    ctx.fillStyle = `rgba(0,0,0,${alpha})`;
+    for (let y = 1; y < H; y += 2) ctx.fillRect(0, y, W, 1);
+    ctx.restore();
+  }
+
+  function clear(ctx) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function copyParityLines(dst, srcCanvas, parity) {
+    for (let y = parity; y < H; y += 2) dst.drawImage(srcCanvas, 0, y, W, 1, 0, y, W, 1);
+  }
+
+  function renderProgressive(t) {
+    drawScene(c.progressive, t, true);
+    drawScanlineDarkening(c.progressive, .08);
+  }
+
+  function renderField(t) {
+    const fieldIndex = Math.floor(t * FIELD_RATE);
+    const p = parityForField(fieldIndex);
+    const ft = fieldIndex * FIELD_DT;
+    drawScene(srcA.ctx, ft, false);
+    c.field.save();
+    c.field.globalAlpha = .16;
+    c.field.drawImage(srcA.canvas, 0, 0);
+    c.field.restore();
+    copyParityLines(c.field, srcA.canvas, p);
+    if (ui.scanlines.checked) {
+      c.field.fillStyle = 'rgba(0,0,0,.55)';
+      for (let y = 1 - p; y < H; y += 2) c.field.fillRect(0, y, W, 1);
+    }
+  }
+
+  function renderWeave(t) {
+    const frameIndex = ui.lcdHold.checked ? Math.floor(t * FRAME_RATE) : Math.floor(t * FIELD_RATE / 2);
+    const f0 = Math.max(0, frameIndex * 2);
+    const f1 = f0 + 1;
+    const p0 = parityForField(f0);
+    const p1 = parityForField(f1);
+    drawScene(srcA.ctx, f0 * FIELD_DT, false);
+    drawScene(srcB.ctx, f1 * FIELD_DT, false);
+    clear(c.weave);
+    copyParityLines(c.weave, srcA.canvas, p0);
+    copyParityLines(c.weave, srcB.canvas, p1);
+    drawScanlineDarkening(c.weave, .08);
+  }
+
+  function renderBob(t) {
+    const fieldIndex = Math.floor(t * FIELD_RATE);
+    const p = parityForField(fieldIndex);
+    drawScene(srcA.ctx, fieldIndex * FIELD_DT, false);
+    clear(bobTemp.ctx);
+    copyParityLines(bobTemp.ctx, srcA.canvas, p);
+    clear(c.bob);
+    for (let y = 0; y < H; y++) {
+      let sy;
+      if (y % 2 === p) sy = y;
+      else if (y === 0) sy = 1;
+      else if (y === H - 1) sy = H - 2;
+      else sy = y - 1;
+      c.bob.drawImage(srcA.canvas, 0, sy, W, 1, 0, y, W, 1);
+    }
+    drawScanlineDarkening(c.bob, .10);
+  }
+
+  function scanYAt(t) {
+    const fieldIndex = Math.floor(t * FIELD_RATE);
+    const p = parityForField(fieldIndex);
+    const phase = (t - fieldIndex * FIELD_DT) / FIELD_DT;
+    const ord = Math.max(0, Math.min(HALF_H - 1, Math.floor(phase * HALF_H)));
+    return p + ord * 2;
+  }
+
+  function drawCRTLineAt(scanTime) {
+    const y = scanYAt(scanTime);
+    if (y < 0 || y >= H) return;
+    crtPhosphor.ctx.drawImage(crtSource.canvas, 0, y, W, 1, 0, y, W, 1);
+  }
+
+  function renderCRT(t, dt) {
+    const tau = Number(ui.persistence.value) / 1000;
+    const fadeAlpha = 1 - Math.exp(-Math.max(0, dt) / tau);
+    crtPhosphor.ctx.save();
+    crtPhosphor.ctx.fillStyle = `rgba(0,0,0,${Math.min(.92, fadeAlpha)})`;
+    crtPhosphor.ctx.fillRect(0, 0, W, H);
+    crtPhosphor.ctx.restore();
+
+    drawScene(crtSource.ctx, t, false);
+
+    const from = Math.max(0, lastCRTTime);
+    const to = Math.max(from, t);
+    const maxLines = 420;
+    let count = Math.ceil((to - from) * FIELD_RATE * HALF_H);
+    count = Math.max(1, Math.min(maxLines, count));
+    for (let i = 0; i < count; i++) {
+      const st = from + (to - from) * (i + 1) / count;
+      drawCRTLineAt(st);
+    }
+    lastCRTTime = t;
+
+    c.crt.drawImage(crtPhosphor.canvas, 0, 0);
+    const beamY = scanYAt(t);
+    c.crt.save();
+    const g = c.crt.createLinearGradient(0, beamY - 7, 0, beamY + 7);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(.5, 'rgba(255,255,255,.23)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.crt.fillStyle = g;
+    c.crt.fillRect(0, beamY - 7, W, 14);
+    c.crt.restore();
+  }
+
+  function renderZoom(t) {
+    const x = Math.max(0, Math.min(W - 160, Math.floor(motionX(t) - 34)));
+    const y = 86;
+    clear(c.zoom);
+    c.zoom.imageSmoothingEnabled = false;
+    c.zoom.drawImage(canvas.weave, x, y, 160, 100, 0, 0, W, H);
+    c.zoom.strokeStyle = 'rgba(255,255,255,.9)';
+    c.zoom.lineWidth = 2;
+    c.zoom.strokeRect(1, 1, W - 2, H - 2);
+  }
+
+  function overlay(ctx, lines) {
+    if (!ui.labels.checked) return;
+    ctx.save();
+    ctx.font = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textBaseline = 'top';
+    const w = Math.max(...lines.map(s => ctx.measureText(s).width)) + 18;
+    const h = lines.length * 18 + 12;
+    ctx.fillStyle = 'rgba(0,0,0,.62)';
+    ctx.fillRect(10, 10, w, h);
+    ctx.strokeStyle = 'rgba(255,255,255,.18)';
+    ctx.strokeRect(10.5, 10.5, w, h);
+    ctx.fillStyle = '#eef3ff';
+    lines.forEach((line, i) => ctx.fillText(line, 19, 17 + i * 18));
+    ctx.restore();
+  }
+
+  function overlays(t) {
+    const fi = Math.floor(t * FIELD_RATE);
+    const fr = Math.floor(t * FRAME_RATE);
+    overlay(c.progressive, ['60p progressive', `t=${t.toFixed(3)}s`]);
+    overlay(c.field, [`field #${fi}`, parityForField(fi) === 0 ? 'even lines' : 'odd lines']);
+    overlay(c.crt, ['CRT phosphor buffer', `tau=${ui.persistence.value}ms`]);
+    overlay(c.weave, [`weave frame #${fr}`, `fields #${fr * 2} + #${fr * 2 + 1}`]);
+    overlay(c.bob, [`bob from field #${fi}`, 'line interpolation']);
+    overlay(c.zoom, ['weave edge x4', 'combing magnifier']);
+  }
+
+  function render(t, dt) {
+    ui.speedValue.textContent = ui.speed.value;
+    ui.persistenceValue.textContent = ui.persistence.value;
+    ui.timeValue.textContent = `${t.toFixed(3)}s`;
+
+    renderProgressive(t);
+    renderField(t);
+    renderCRT(t, dt);
+    renderWeave(t);
+    renderBob(t);
+    renderZoom(t);
+    overlays(t);
+
+    const fi = Math.floor(t * FIELD_RATE);
+    const fr = Math.floor(t * FRAME_RATE);
+    ui.status.innerHTML = `<b>현재:</b> field <code>#${fi}</code>, LCD weave frame <code>#${fr}</code>, order <code>${ui.fieldOrder.value.toUpperCase()}</code>. ` +
+      `CRT는 별도 phosphor buffer에 선 단위로 누적하고, LCD Weave는 field <code>#${fr * 2}</code>와 <code>#${fr * 2 + 1}</code>을 한 장으로 붙입니다. ` +
+      `어색하면 먼저 <code>고대비 수직 막대</code>, 속도 <code>700px/s</code>, 잔광 <code>25~45ms</code> 조합을 보십시오.`;
+  }
+
+  function frame(now) {
+    if (!lastNow) lastNow = now;
+    const realDt = Math.min(.05, (now - lastNow) / 1000);
+    lastNow = now;
+    const prev = simTime;
+    if (!paused) simTime += realDt;
+    render(simTime, simTime - prev);
+    requestAnimationFrame(frame);
+  }
+
+  ui.pauseBtn.addEventListener('click', () => {
+    paused = !paused;
+    ui.pauseBtn.textContent = paused ? '재생' : '정지';
+  });
+
+  ui.stepBtn.addEventListener('click', () => {
+    paused = true;
+    ui.pauseBtn.textContent = '재생';
+    const prev = simTime;
+    simTime = Math.floor(simTime * FIELD_RATE + 1) / FIELD_RATE;
+    render(simTime, simTime - prev);
+  });
+
+  ui.resetBtn.addEventListener('click', () => {
+    simTime = 0;
+    lastNow = 0;
+    lastCRTTime = 0;
+    paused = false;
+    ui.pauseBtn.textContent = '정지';
+    clear(crtPhosphor.ctx);
+  });
+
+  for (const el of [ui.pattern, ui.fieldOrder]) {
+    el.addEventListener('change', () => {
+      clear(crtPhosphor.ctx);
+      lastCRTTime = simTime;
+    });
+  }
+
+  clear(crtPhosphor.ctx);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
