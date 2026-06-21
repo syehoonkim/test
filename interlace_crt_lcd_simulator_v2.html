@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Interlace / CRT / LCD Weave Simulator v2</title>
+  <style>
+    :root {
+      --bg: #0f1014;
+      --panel: #181a20;
+      --panel-2: #20232b;
+      --text: #f0f1f4;
+      --muted: #aeb4c2;
+      --line: #353946;
+      --accent: #dfe6ff;
+      --danger: #ffc1c1;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    header {
+      max-width: 1280px;
+      margin: 0 auto 18px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 25px;
+      letter-spacing: -0.02em;
+    }
+
+    .lead {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.55;
+      font-size: 14px;
+    }
+
+    .controls {
+      max-width: 1280px;
+      margin: 18px auto;
+      padding: 14px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px 16px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+    }
+
+    .control {
+      min-width: 0;
+      display: grid;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .control-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .control strong {
+      color: var(--text);
+      font-weight: 650;
+    }
+
+    input[type="range"] { width: 100%; }
+
+    select, button {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 8px 10px;
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      min-width: 88px;
+    }
+
+    button:hover { border-color: #596071; }
+
+    label.checkbox {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      user-select: none;
+      color: var(--text);
+    }
+
+    .grid {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(390px, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 13px;
+      overflow: hidden;
+    }
+
+    .card h2 {
+      margin: 0 0 5px;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      margin: 0 0 10px;
+      min-height: 38px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    canvas {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      display: block;
+      background: #000;
+      border: 1px solid #4b5060;
+      border-radius: 10px;
+      image-rendering: pixelated;
+    }
+
+    .readout {
+      max-width: 1280px;
+      margin: 18px auto 0;
+      padding: 13px 15px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel);
+      color: var(--muted);
+      line-height: 1.65;
+      font-size: 14px;
+    }
+
+    .readout b { color: var(--text); }
+    .readout code {
+      background: #11141a;
+      border: 1px solid #2c3140;
+      border-radius: 5px;
+      padding: 1px 5px;
+      color: var(--accent);
+    }
+
+    .warn { color: var(--danger); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Interlace / CRT / LCD Weave Simulator v2</h1>
+    <p class="lead">
+      하나의 60p 가상 원본을 기준으로 인터레이스 필드, CRT 순차 표시, LCD Weave, Bob 보간을 비교합니다.
+      이 버전은 CRT 잔광을 브라우저 렌더링 프레임률이 아니라 가상 60Hz 필드 시간축에서 계산합니다.
+    </p>
+  </header>
+
+  <section class="controls" aria-label="controls">
+    <div class="control">
+      <div><strong>물체 속도</strong> <span id="speedReadout">240</span> px/s</div>
+      <input id="speed" type="range" min="0" max="520" step="1" value="240" />
+    </div>
+
+    <div class="control">
+      <div><strong>CRT 잔광 시간상수</strong> <span id="persistenceReadout">22</span> ms</div>
+      <input id="persistence" type="range" min="5" max="80" step="1" value="22" />
+    </div>
+
+    <div class="control">
+      <div><strong>패턴</strong></div>
+      <select id="pattern">
+        <option value="box">문자 포함 사각형</option>
+        <option value="bars">수직 막대</option>
+        <option value="diagonal">대각선 막대</option>
+        <option value="circle">원형 물체</option>
+      </select>
+    </div>
+
+    <div class="control">
+      <div><strong>필드 순서</strong></div>
+      <select id="fieldOrder">
+        <option value="tff">Top Field First: y=0 먼저</option>
+        <option value="bff">Bottom Field First: y=1 먼저</option>
+      </select>
+    </div>
+
+    <div class="control">
+      <div><strong>표시 옵션</strong></div>
+      <div class="control-row">
+        <label class="checkbox"><input id="scanlines" type="checkbox" checked /> Scanline</label>
+        <label class="checkbox"><input id="labels" type="checkbox" checked /> Label</label>
+      </div>
+    </div>
+
+    <div class="control">
+      <div><strong>재생 제어</strong></div>
+      <div class="control-row">
+        <button id="pause">일시정지</button>
+        <button id="step">1필드 전진</button>
+        <button id="reset">초기화</button>
+      </div>
+    </div>
+  </section>
+
+  <main class="grid">
+    <article class="card">
+      <h2>1. Progressive 60p 원본</h2>
+      <p>모든 주사선이 동일한 시각의 영상입니다. 빗살무늬가 없는 기준 화면입니다.</p>
+      <canvas id="progressive" width="480" height="270"></canvas>
+    </article>
+
+    <article class="card">
+      <h2>2. Interlaced Field Stream</h2>
+      <p>현재 1/60초 필드 하나만 표시합니다. 한 필드는 전체 주사선의 절반만 가집니다.</p>
+      <canvas id="field" width="480" height="270"></canvas>
+    </article>
+
+    <article class="card">
+      <h2>3. CRT 순차 표시 + 형광체 잔광</h2>
+      <p>필드를 합치지 않고 시간 순서대로 표시합니다. 이전 필드는 지수 감쇠 잔광으로 남습니다.</p>
+      <canvas id="crt" width="480" height="270"></canvas>
+    </article>
+
+    <article class="card">
+      <h2>4. LCD Weave</h2>
+      <p>서로 1/60초 차이나는 두 필드를 한 화면에 합칩니다. 움직이는 경계에서 combing이 발생합니다.</p>
+      <canvas id="weave" width="480" height="270"></canvas>
+    </article>
+
+    <article class="card">
+      <h2>5. Bob Deinterlacing</h2>
+      <p>현재 필드만 사용해 빠진 줄을 수직 보간합니다. combing은 줄지만 수직 해상도와 안정성이 손상됩니다.</p>
+      <canvas id="bob" width="480" height="270"></canvas>
+    </article>
+
+    <article class="card">
+      <h2>6. Difference: Weave vs Progressive</h2>
+      <p>LCD Weave와 같은 시각의 progressive 기준을 비교한 차이 영상입니다. combing이 정량적으로 드러납니다.</p>
+      <canvas id="diff" width="480" height="270"></canvas>
+    </article>
+  </main>
+
+  <section class="readout" id="readout">
+    초기화 중입니다.
+  </section>
+
+<script>
+(() => {
+  "use strict";
+
+  const W = 480;
+  const H = 270;
+  const FIELD_RATE = 60;
+  const FRAME_RATE = 30;
+  const FIELD_DURATION = 1 / FIELD_RATE;
+  const FRAME_DURATION = 1 / FRAME_RATE;
+  const HALF_LINES = Math.ceil(H / 2);
+  const TWO_PI = Math.PI * 2;
+
+  const $ = (id) => document.getElementById(id);
+
+  const ui = {
+    speed: $("speed"),
+    speedReadout: $("speedReadout"),
+    persistence: $("persistence"),
+    persistenceReadout: $("persistenceReadout"),
+    pattern: $("pattern"),
+    fieldOrder: $("fieldOrder"),
+    scanlines: $("scanlines"),
+    labels: $("labels"),
+    pause: $("pause"),
+    step: $("step"),
+    reset: $("reset"),
+    readout: $("readout"),
+  };
+
+  const canvasIds = ["progressive", "field", "crt", "weave", "bob", "diff"];
+  const contexts = Object.fromEntries(
+    canvasIds.map((id) => {
+      const c = $(id);
+      const context = c.getContext("2d", { alpha: false, willReadFrequently: id === "diff" });
+      context.imageSmoothingEnabled = false;
+      return [id, context];
+    })
+  );
+
+  function makeCanvas() {
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const context = c.getContext("2d", { alpha: false, willReadFrequently: true });
+    context.imageSmoothingEnabled = false;
+    return { canvas: c, ctx: context };
+  }
+
+  const srcA = makeCanvas();
+  const srcB = makeCanvas();
+  const srcC = makeCanvas();
+  const weaveBuffer = makeCanvas();
+  const progressiveBuffer = makeCanvas();
+
+  const state = {
+    paused: false,
+    virtualOffsetMs: 0,
+    pauseStartedAtMs: 0,
+    manualTime: 0,
+    lastNowMs: 0,
+  };
+
+  function getSpeed() {
+    return Number(ui.speed.value);
+  }
+
+  function getPersistenceSeconds() {
+    return Number(ui.persistence.value) / 1000;
+  }
+
+  function firstParityForFrame() {
+    return ui.fieldOrder.value === "tff" ? 0 : 1;
+  }
+
+  function parityOfField(fieldIndex) {
+    const first = firstParityForFrame();
+    return fieldIndex % 2 === 0 ? first : 1 - first;
+  }
+
+  function clear(ctx, color = "black") {
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  function drawScene(ctx, t) {
+    clear(ctx, "#050608");
+
+    drawReferenceBackground(ctx);
+
+    const speed = getSpeed();
+    const periodDistance = W + 170;
+    const x = 24 + positiveModulo(t * speed, periodDistance) - 120;
+    const verticalBob = Math.sin(t * TWO_PI * 0.5) * 16;
+    const pattern = ui.pattern.value;
+
+    if (pattern === "box") {
+      drawMovingBox(ctx, x, 93 + verticalBob * 0.25, t);
+    } else if (pattern === "bars") {
+      drawMovingBars(ctx, x, t);
+    } else if (pattern === "diagonal") {
+      drawMovingDiagonal(ctx, x, 136 + verticalBob * 0.15, t);
+    } else if (pattern === "circle") {
+      drawMovingCircle(ctx, x, 132 + verticalBob, t);
+    }
+
+    drawTimeBar(ctx, t);
+  }
+
+  function positiveModulo(value, modulo) {
+    return ((value % modulo) + modulo) % modulo;
+  }
+
+  function drawReferenceBackground(ctx) {
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, "#06070a");
+    grad.addColorStop(1, "#111827");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.strokeStyle = "#263041";
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= W; x += 24) {
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, H);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= H; y += 24) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(W, y + 0.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 수평 고주파 성분. Bob/field 표시에서 수직 해상도 손실을 보기 좋게 한다.
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    for (let y = 38; y < 62; y += 2) {
+      ctx.fillStyle = y % 4 === 0 ? "#d8dce8" : "#343b4d";
+      ctx.fillRect(22, y, W - 44, 1);
+    }
+    ctx.restore();
+
+    ctx.fillStyle = "#111827";
+    ctx.fillRect(0, H - 34, W, 34);
+
+    ctx.fillStyle = "#6b7280";
+    ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillText("sharp vertical edges + fine horizontal lines", 14, H - 13);
+  }
+
+  function drawMovingBox(ctx, x, y, t) {
+    ctx.save();
+    ctx.shadowColor = "rgba(255,255,255,0.25)";
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = "#f4f7ff";
+    ctx.fillRect(x, y, 116, 64);
+    ctx.shadowBlur = 0;
+
+    ctx.fillStyle = "#0b1020";
+    ctx.fillRect(x + 13, y + 12, 90, 40);
+
+    ctx.fillStyle = "#f4f7ff";
+    ctx.font = "700 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillText("MOVE", x + 27, y + 39);
+
+    ctx.fillStyle = "#d0d7ef";
+    for (let i = 0; i < 5; i++) {
+      ctx.fillRect(x + 124 + i * 11, y + 8, 5, 48);
+    }
+    ctx.restore();
+  }
+
+  function drawMovingBars(ctx, x) {
+    ctx.save();
+    const heights = [160, 142, 126, 108, 88];
+    const widths = [28, 13, 7, 4, 2];
+    const colors = ["#f4f7ff", "#cbd5e1", "#94a3b8", "#64748b", "#e2e8f0"];
+    for (let i = 0; i < widths.length; i++) {
+      ctx.fillStyle = colors[i];
+      ctx.fillRect(x + i * 48, 74 + (160 - heights[i]) / 2, widths[i], heights[i]);
+    }
+    ctx.restore();
+  }
+
+  function drawMovingDiagonal(ctx, x, y) {
+    ctx.save();
+    ctx.translate(x + 82, y);
+    ctx.rotate(-0.58);
+    ctx.fillStyle = "#f4f7ff";
+    ctx.fillRect(-92, -18, 184, 36);
+    ctx.fillStyle = "#0b1020";
+    ctx.fillRect(-74, -6, 148, 12);
+    ctx.fillStyle = "#cbd5e1";
+    for (let i = -80; i < 80; i += 18) ctx.fillRect(i, 22, 9, 18);
+    ctx.restore();
+  }
+
+  function drawMovingCircle(ctx, x, y) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x + 58, y, 42, 0, TWO_PI);
+    ctx.fillStyle = "#f4f7ff";
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(x + 43, y - 10, 11, 0, TWO_PI);
+    ctx.arc(x + 75, y - 10, 11, 0, TWO_PI);
+    ctx.fillStyle = "#0b1020";
+    ctx.fill();
+
+    ctx.strokeStyle = "#0b1020";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(x + 58, y + 4, 20, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawTimeBar(ctx, t) {
+    const phase = positiveModulo(t, FRAME_DURATION) / FRAME_DURATION;
+    ctx.save();
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(14, H - 27, W - 28, 4);
+    ctx.fillStyle = "#e5e7eb";
+    ctx.fillRect(14, H - 27, (W - 28) * phase, 4);
+    ctx.restore();
+  }
+
+  function copyLine(dstCtx, srcCanvas, srcY, dstY = srcY, alpha = 1) {
+    dstCtx.save();
+    dstCtx.globalAlpha = alpha;
+    dstCtx.drawImage(srcCanvas, 0, srcY, W, 1, 0, dstY, W, 1);
+    dstCtx.restore();
+  }
+
+  function drawSingleField(dstCtx, srcCanvas, parity, missingLineAlpha = 0.55) {
+    clear(dstCtx);
+    for (let y = parity; y < H; y += 2) {
+      copyLine(dstCtx, srcCanvas, y);
+    }
+
+    if (ui.scanlines.checked) {
+      dstCtx.save();
+      dstCtx.fillStyle = `rgba(0,0,0,${missingLineAlpha})`;
+      for (let y = 1 - parity; y < H; y += 2) {
+        dstCtx.fillRect(0, y, W, 1);
+      }
+      dstCtx.restore();
+    }
+  }
+
+  function drawWeave(dstCtx, firstCanvas, secondCanvas, firstParity, secondParity) {
+    clear(dstCtx);
+    for (let y = 0; y < H; y++) {
+      const useFirst = y % 2 === firstParity;
+      copyLine(dstCtx, useFirst ? firstCanvas : secondCanvas, y);
+    }
+
+    if (ui.scanlines.checked) {
+      applyLineTexture(dstCtx, 0.11);
+    }
+  }
+
+  function drawBobInterpolated(dstCtx, srcCanvas, parity) {
+    /*
+      Bob 보간은 getImageData/putImageData로 직접 처리한다.
+      Canvas alpha 합성으로 0.5 + 0.5를 흉내 내면 source-over 특성 때문에
+      정확한 평균이 아니므로, 여기서는 각 픽셀을 직접 산술 평균한다.
+    */
+    const srcCtx = srcCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
+    const src = srcCtx.getImageData(0, 0, W, H);
+    const out = dstCtx.createImageData(W, H);
+    const srcData = src.data;
+    const outData = out.data;
+
+    for (let y = 0; y < H; y++) {
+      let srcY1;
+      let srcY2;
+      let average = false;
+
+      if (y % 2 === parity) {
+        srcY1 = y;
+      } else {
+        const above = y - 1;
+        const below = y + 1;
+        const hasAbove = above >= 0 && above % 2 === parity;
+        const hasBelow = below < H && below % 2 === parity;
+
+        if (hasAbove && hasBelow) {
+          srcY1 = above;
+          srcY2 = below;
+          average = true;
+        } else {
+          srcY1 = hasAbove ? above : below;
+        }
+      }
+
+      for (let x = 0; x < W; x++) {
+        const o = (y * W + x) * 4;
+        const a = (srcY1 * W + x) * 4;
+
+        if (average) {
+          const b = (srcY2 * W + x) * 4;
+          outData[o] = (srcData[a] + srcData[b]) >> 1;
+          outData[o + 1] = (srcData[a + 1] + srcData[b + 1]) >> 1;
+          outData[o + 2] = (srcData[a + 2] + srcData[b + 2]) >> 1;
+        } else {
+          outData[o] = srcData[a];
+          outData[o + 1] = srcData[a + 1];
+          outData[o + 2] = srcData[a + 2];
+        }
+        outData[o + 3] = 255;
+      }
+    }
+
+    dstCtx.putImageData(out, 0, 0);
+
+    if (ui.scanlines.checked) {
+      applyLineTexture(dstCtx, 0.06);
+    }
+  }
+
+  function applyLineTexture(ctx, alpha) {
+    ctx.save();
+    ctx.fillStyle = `rgba(0,0,0,${alpha})`;
+    for (let y = 1; y < H; y += 2) {
+      ctx.fillRect(0, y, W, 1);
+    }
+    ctx.restore();
+  }
+
+  function drawCRTDeterministic(dstCtx, simTime) {
+    clear(dstCtx);
+
+    const tau = getPersistenceSeconds();
+    const currentFieldIndex = Math.floor(simTime * FIELD_RATE);
+    const fieldsToConsider = Math.max(6, Math.ceil((tau * 5) * FIELD_RATE));
+
+    // 오래된 필드부터 최신 필드 순서로 그려야 최신 필드가 더 선명하게 보인다.
+    for (let i = fieldsToConsider; i >= 0; i--) {
+      const fieldIndex = currentFieldIndex - i;
+      if (fieldIndex < 0) continue;
+
+      const fieldStart = fieldIndex * FIELD_DURATION;
+      const parity = parityOfField(fieldIndex);
+
+      drawScene(srcC.ctx, fieldStart);
+
+      for (let y = parity; y < H; y += 2) {
+        const lineNumberInField = Math.floor(y / 2);
+        const lineDrawTime = fieldStart + (lineNumberInField / HALF_LINES) * FIELD_DURATION;
+        if (lineDrawTime > simTime) continue;
+
+        const age = simTime - lineDrawTime;
+        const alpha = Math.exp(-age / tau);
+        if (alpha < 0.018) continue;
+
+        copyLine(dstCtx, srcC.canvas, y, y, clamp(alpha, 0, 1));
+      }
+    }
+
+    if (ui.scanlines.checked) {
+      applyLineTexture(dstCtx, 0.14);
+    }
+
+    // 현재 전자빔 위치를 은은하게 표시한다.
+    const currentStart = currentFieldIndex * FIELD_DURATION;
+    const currentParity = parityOfField(currentFieldIndex);
+    const progress = clamp((simTime - currentStart) / FIELD_DURATION, 0, 1);
+    const beamLineNumber = Math.floor(progress * HALF_LINES);
+    const beamY = currentParity + beamLineNumber * 2;
+    if (beamY >= 0 && beamY < H) {
+      dstCtx.save();
+      dstCtx.globalAlpha = 0.42;
+      dstCtx.fillStyle = "#ffffff";
+      dstCtx.fillRect(0, beamY, W, 1);
+      dstCtx.restore();
+    }
+  }
+
+  function clamp(x, min, max) {
+    return Math.max(min, Math.min(max, x));
+  }
+
+  function drawDifference(dstCtx, weaveCanvas, progressiveCanvas) {
+    const weaveData = weaveBuffer.ctx.getImageData(0, 0, W, H);
+    const progData = progressiveBuffer.ctx.getImageData(0, 0, W, H);
+    const out = dstCtx.createImageData(W, H);
+
+    for (let i = 0; i < out.data.length; i += 4) {
+      const dr = Math.abs(weaveData.data[i] - progData.data[i]);
+      const dg = Math.abs(weaveData.data[i + 1] - progData.data[i + 1]);
+      const db = Math.abs(weaveData.data[i + 2] - progData.data[i + 2]);
+      const d = Math.min(255, (dr + dg + db) * 1.35);
+
+      out.data[i] = d;
+      out.data[i + 1] = d;
+      out.data[i + 2] = d;
+      out.data[i + 3] = 255;
+    }
+
+    dstCtx.putImageData(out, 0, 0);
+    if (ui.scanlines.checked) applyLineTexture(dstCtx, 0.08);
+  }
+
+  function drawLabel(ctx, lines) {
+    if (!ui.labels.checked) return;
+
+    const paddingX = 9;
+    const paddingY = 7;
+    const lineH = 15;
+    const width = Math.max(...lines.map((line) => line.length)) * 7.2 + paddingX * 2;
+    const height = lines.length * lineH + paddingY * 2 - 3;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(0,0,0,0.68)";
+    roundRect(ctx, 9, 9, width, height, 8);
+    ctx.fill();
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    lines.forEach((line, index) => {
+      ctx.fillText(line, 9 + paddingX, 9 + paddingY + 10 + index * lineH);
+    });
+    ctx.restore();
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function getSimulationTime(nowMs) {
+    if (state.paused) return state.manualTime;
+    return (nowMs - state.virtualOffsetMs) / 1000;
+  }
+
+  function render(nowMs) {
+    state.lastNowMs = nowMs;
+    const simTime = getSimulationTime(nowMs);
+
+    ui.speedReadout.textContent = String(getSpeed());
+    ui.persistenceReadout.textContent = String(Number(ui.persistence.value));
+
+    const currentFieldIndex = Math.floor(simTime * FIELD_RATE);
+    const currentParity = parityOfField(currentFieldIndex);
+    const currentFieldTime = currentFieldIndex * FIELD_DURATION;
+
+    const weaveFrameIndex = Math.floor(simTime * FRAME_RATE);
+    const firstFieldIndex = weaveFrameIndex * 2;
+    const secondFieldIndex = firstFieldIndex + 1;
+    const firstFieldTime = firstFieldIndex * FIELD_DURATION;
+    const secondFieldTime = secondFieldIndex * FIELD_DURATION;
+    const firstParity = parityOfField(firstFieldIndex);
+    const secondParity = parityOfField(secondFieldIndex);
+
+    // 1. Progressive 60p source at current time
+    drawScene(srcA.ctx, simTime);
+    contexts.progressive.drawImage(srcA.canvas, 0, 0);
+    drawLabel(contexts.progressive, [
+      `progressive t=${simTime.toFixed(3)}s`,
+      `all lines: same instant`,
+    ]);
+
+    // 2. Current field stream
+    drawScene(srcA.ctx, currentFieldTime);
+    drawSingleField(contexts.field, srcA.canvas, currentParity);
+    drawLabel(contexts.field, [
+      `field #${currentFieldIndex}`,
+      `${currentParity === 0 ? "top/even y=0" : "bottom/odd y=1"} lines only`,
+    ]);
+
+    // 3. CRT deterministic phosphor simulation
+    drawCRTDeterministic(contexts.crt, simTime);
+    drawLabel(contexts.crt, [
+      `sequential fields @60Hz`,
+      `phosphor tau=${Number(ui.persistence.value)}ms`,
+    ]);
+
+    // 4. LCD weave from two temporally separated fields
+    drawScene(srcA.ctx, firstFieldTime);
+    drawScene(srcB.ctx, secondFieldTime);
+    drawWeave(contexts.weave, srcA.canvas, srcB.canvas, firstParity, secondParity);
+    drawLabel(contexts.weave, [
+      `weave frame #${weaveFrameIndex}`,
+      `field times: ${firstFieldTime.toFixed(3)}s / ${secondFieldTime.toFixed(3)}s`,
+    ]);
+
+    // Keep an unlabeled copy for difference measurement.
+    drawWeave(weaveBuffer.ctx, srcA.canvas, srcB.canvas, firstParity, secondParity);
+
+    // 5. Bob interpolated from current field
+    drawScene(srcC.ctx, currentFieldTime);
+    drawBobInterpolated(contexts.bob, srcC.canvas, currentParity);
+    drawLabel(contexts.bob, [
+      `bob from field #${currentFieldIndex}`,
+      `missing lines: vertical interpolation`,
+    ]);
+
+    // 6. Difference: weave vs progressive at the same display instant
+    drawScene(progressiveBuffer.ctx, simTime);
+    drawDifference(contexts.diff, weaveBuffer.canvas, progressiveBuffer.canvas);
+    drawLabel(contexts.diff, [
+      `abs(weave - progressive)`,
+      `bright = temporal mismatch`,
+    ]);
+
+    updateReadout(simTime, currentFieldIndex, currentParity, weaveFrameIndex, firstFieldTime, secondFieldTime);
+    requestAnimationFrame(render);
+  }
+
+  function updateReadout(simTime, fieldIndex, parity, weaveFrameIndex, t0, t1) {
+    const orderText = ui.fieldOrder.value === "tff" ? "Top Field First, y=0 먼저" : "Bottom Field First, y=1 먼저";
+    const parityText = parity === 0 ? "top/even field, y=0 계열" : "bottom/odd field, y=1 계열";
+    ui.readout.innerHTML = `
+      <b>현재 가상 시간</b>: <code>${simTime.toFixed(4)}s</code> ·
+      <b>현재 필드</b>: <code>#${fieldIndex}</code>, ${parityText} ·
+      <b>필드 순서</b>: ${orderText}<br>
+      <b>LCD Weave</b>: 30Hz 프레임 <code>#${weaveFrameIndex}</code>에서
+      <code>${t0.toFixed(4)}s</code> 필드와 <code>${t1.toFixed(4)}s</code> 필드를 동시에 합성합니다.
+      따라서 움직이는 물체의 경계가 줄마다 어긋나면 <span class="warn">combing artifact</span>가 나타납니다.
+    `;
+  }
+
+  function togglePause() {
+    const now = performance.now();
+    if (!state.paused) {
+      state.manualTime = getSimulationTime(now);
+      state.pauseStartedAtMs = now;
+      state.paused = true;
+      ui.pause.textContent = "재생";
+    } else {
+      state.virtualOffsetMs = now - state.manualTime * 1000;
+      state.paused = false;
+      ui.pause.textContent = "일시정지";
+    }
+  }
+
+  function stepOneField() {
+    if (!state.paused) togglePause();
+    state.manualTime += FIELD_DURATION;
+  }
+
+  function resetTime() {
+    const now = performance.now();
+    state.manualTime = 0;
+    state.virtualOffsetMs = now;
+    if (state.paused) {
+      state.pauseStartedAtMs = now;
+    }
+  }
+
+  ui.pause.addEventListener("click", togglePause);
+  ui.step.addEventListener("click", stepOneField);
+  ui.reset.addEventListener("click", resetTime);
+
+  // Space: pause/play, ArrowRight: one field step when paused.
+  window.addEventListener("keydown", (event) => {
+    if (event.code === "Space") {
+      event.preventDefault();
+      togglePause();
+    } else if (event.code === "ArrowRight") {
+      event.preventDefault();
+      stepOneField();
+    }
+  });
+
+  resetTime();
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
