@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Interlaced Video Simulator v5</title>
+  <style>
+    :root {
+      --bg: #0a0d12;
+      --panel: #141922;
+      --panel2: #1c2430;
+      --line: #30394a;
+      --text: #eef3ff;
+      --muted: #a8b3c7;
+      --accent: #dfe8ff;
+      --warn: #ffd88a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 14% 0%, rgba(102, 125, 180, .22), transparent 34rem),
+        linear-gradient(180deg, #0b0f16 0%, var(--bg) 56%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main { width: min(1580px, calc(100vw - 28px)); margin: 0 auto; padding: 22px 0 36px; }
+    h1 { margin: 0 0 8px; font-size: clamp(23px, 3vw, 34px); letter-spacing: -.04em; }
+    .lead { max-width: 1120px; margin: 0 0 16px; color: var(--muted); line-height: 1.58; font-size: 14px; }
+    .controls {
+      position: sticky; top: 0; z-index: 10;
+      display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px;
+      margin-bottom: 16px; padding: 12px;
+      border: 1px solid var(--line); border-radius: 16px;
+      background: rgba(20, 25, 34, .94); backdrop-filter: blur(10px);
+      box-shadow: 0 14px 40px rgba(0,0,0,.28);
+    }
+    .control {
+      grid-column: span 3;
+      min-width: 0; display: grid; gap: 7px;
+      padding: 10px; border-radius: 12px;
+      background: rgba(10, 14, 20, .55); border: 1px solid rgba(255,255,255,.06);
+    }
+    .control.small { grid-column: span 2; }
+    .control.wide { grid-column: span 4; }
+    .control-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .control-title strong { color: var(--text); font-size: 13px; }
+    .value { color: var(--accent); font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; }
+    select, button {
+      width: 100%; padding: 8px 10px; color: var(--text); background: var(--panel2);
+      border: 1px solid var(--line); border-radius: 10px; font: inherit;
+    }
+    button { cursor: pointer; }
+    button:hover { border-color: #64728f; background: #273144; }
+    .button-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; font-size: 13px; color: var(--muted); }
+    .checks label { display: flex; align-items: center; gap: 7px; user-select: none; }
+    .panels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
+    .card {
+      overflow: hidden; border: 1px solid var(--line); border-radius: 17px;
+      background: var(--panel); box-shadow: 0 16px 42px rgba(0,0,0,.22);
+    }
+    .head { min-height: 112px; padding: 14px 15px 11px; border-bottom: 1px solid rgba(255,255,255,.06); background: linear-gradient(180deg, rgba(255,255,255,.035), transparent); }
+    h2 { display: flex; align-items: center; gap: 9px; margin: 0 0 6px; font-size: 16px; letter-spacing: -.02em; }
+    .badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 25px; height: 25px; border-radius: 999px; background: #27344e; color: var(--accent); font-size: 12px; font-weight: 800; }
+    .head p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    canvas { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; image-rendering: auto; }
+    .pixel canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
+    .status { margin-top: 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: rgba(20, 25, 34, .92); color: var(--muted); line-height: 1.65; font-size: 14px; }
+    .status b { color: var(--text); }
+    .status code { padding: 1px 5px; border: 1px solid #30384b; border-radius: 5px; background: #0d121b; color: var(--accent); }
+    .warn { color: var(--warn); }
+    @media (max-width: 1260px) {
+      .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .control, .control.small, .control.wide { grid-column: span 6; }
+    }
+    @media (max-width: 760px) {
+      main { width: calc(100vw - 18px); padding-top: 14px; }
+      .controls { position: static; grid-template-columns: 1fr; }
+      .control, .control.small, .control.wide { grid-column: auto; }
+      .panels { grid-template-columns: 1fr; }
+      .head { min-height: auto; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Interlaced Video Simulator v5</h1>
+  <p class="lead">
+    v5는 느리게 올라가는 가로줄 효과를 제거한 버전입니다. CRT 화면은 전자빔 자체를 과장해서 보여주지 않고,
+    필드 단위 순차 표시와 형광체 잔광을 눈으로 통합해 본 결과에 가깝게 표현합니다. 필요한 경우에만 “Scan sweep 표시”를 켤 수 있습니다.
+  </p>
+
+  <section class="controls">
+    <div class="control">
+      <div class="control-title"><strong>물체 속도</strong><span class="value" id="speedValue"></span></div>
+      <input id="speed" type="range" min="0" max="1000" step="10" value="680" />
+    </div>
+    <div class="control">
+      <div class="control-title"><strong>CRT 잔광</strong><span class="value" id="persistenceValue"></span></div>
+      <input id="persistence" type="range" min="8" max="90" step="1" value="32" />
+    </div>
+    <div class="control small">
+      <div class="control-title"><strong>필드 순서</strong><span class="value" id="orderValue"></span></div>
+      <select id="fieldOrder">
+        <option value="TFF" selected>Top Field First</option>
+        <option value="BFF">Bottom Field First</option>
+      </select>
+    </div>
+    <div class="control small">
+      <div class="control-title"><strong>패턴</strong></div>
+      <select id="pattern">
+        <option value="bars" selected>고대비 수직 막대</option>
+        <option value="box">문자 포함 사각형</option>
+        <option value="diagonal">대각선 에지</option>
+        <option value="ball">원형 물체</option>
+      </select>
+    </div>
+    <div class="control wide">
+      <div class="control-title"><strong>표시 옵션</strong><span class="value" id="timeValue"></span></div>
+      <div class="checks">
+        <label><input id="scanlines" type="checkbox" checked /> 정적 scanline</label>
+        <label><input id="lcdHold" type="checkbox" checked /> LCD 30p hold</label>
+        <label><input id="showSweep" type="checkbox" /> Scan sweep 표시</label>
+        <label><input id="showLabels" type="checkbox" checked /> 상태 라벨</label>
+      </div>
+    </div>
+    <div class="control small">
+      <div class="control-title"><strong>재생</strong></div>
+      <div class="button-row">
+        <button id="pauseBtn">Pause</button>
+        <button id="stepBtn">+1 field</button>
+        <button id="resetBtn">Reset</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panels">
+    <article class="card">
+      <div class="head"><h2><span class="badge">1</span>Progressive 60p Source</h2><p>모든 주사선이 같은 시점의 원본입니다. 비교 기준입니다.</p></div>
+      <canvas id="progressive" width="640" height="360"></canvas>
+    </article>
+    <article class="card pixel">
+      <div class="head"><h2><span class="badge">2</span>Current Interlaced Field</h2><p>현재 필드의 홀수 또는 짝수 라인만 표시합니다. 필드 구조 자체를 보기 위한 화면입니다.</p></div>
+      <canvas id="field" width="640" height="360"></canvas>
+    </article>
+    <article class="card">
+      <div class="head"><h2><span class="badge">3</span>CRT Eye-integrated Display</h2><p>전자빔 하이라이트를 기본 제거했습니다. 필드 순차 표시와 잔광이 시간적으로 통합된 화면입니다.</p></div>
+      <canvas id="crt" width="640" height="360"></canvas>
+    </article>
+    <article class="card pixel">
+      <div class="head"><h2><span class="badge">4</span>LCD Weave</h2><p>1/60초 차이의 두 필드를 한 프레임에 붙입니다. 움직이는 경계에서 combing이 생깁니다.</p></div>
+      <canvas id="weave" width="640" height="360"></canvas>
+    </article>
+    <article class="card">
+      <div class="head"><h2><span class="badge">5</span>Bob Deinterlacing</h2><p>한 필드를 세로 방향으로 확장해 60p처럼 표시합니다. combing은 줄지만 세로 디테일은 손실됩니다.</p></div>
+      <canvas id="bob" width="640" height="360"></canvas>
+    </article>
+    <article class="card pixel">
+      <div class="head"><h2><span class="badge">6</span>Weave Edge 확대</h2><p>LCD Weave의 경계 부분만 확대합니다. 줄별 시간차가 가장 잘 보입니다.</p></div>
+      <canvas id="zoom" width="640" height="360"></canvas>
+    </article>
+  </section>
+
+  <section class="status" id="status"></section>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  const W = 640;
+  const H = 360;
+  const HALF_H = H / 2;
+  const FIELD_RATE = 60;
+  const FRAME_RATE = 30;
+  const FIELD_DT = 1 / FIELD_RATE;
+  const FRAME_DT = 1 / FRAME_RATE;
+
+  const $ = (id) => document.getElementById(id);
+  const ui = {
+    speed: $('speed'), speedValue: $('speedValue'),
+    persistence: $('persistence'), persistenceValue: $('persistenceValue'),
+    fieldOrder: $('fieldOrder'), orderValue: $('orderValue'), pattern: $('pattern'),
+    scanlines: $('scanlines'), lcdHold: $('lcdHold'), showSweep: $('showSweep'), showLabels: $('showLabels'),
+    timeValue: $('timeValue'), status: $('status'),
+    pauseBtn: $('pauseBtn'), stepBtn: $('stepBtn'), resetBtn: $('resetBtn')
+  };
+
+  const canvas = {
+    progressive: $('progressive'), field: $('field'), crt: $('crt'),
+    weave: $('weave'), bob: $('bob'), zoom: $('zoom')
+  };
+
+  const c = {};
+  for (const [name, el] of Object.entries(canvas)) {
+    c[name] = el.getContext('2d', { alpha: false });
+    c[name].imageSmoothingEnabled = name !== 'field' && name !== 'weave' && name !== 'zoom';
+  }
+
+  function makeSurface(width = W, height = H, alpha = false) {
+    const el = document.createElement('canvas');
+    el.width = width;
+    el.height = height;
+    const cx = el.getContext('2d', { alpha });
+    cx.imageSmoothingEnabled = false;
+    return { canvas: el, ctx: cx };
+  }
+
+  const srcA = makeSurface();
+  const srcB = makeSurface();
+  const srcC = makeSurface();
+  const fieldCompact = makeSurface(W, HALF_H);
+  const crtPhosphor = makeSurface(W, H);
+  const crtSource = makeSurface(W, H);
+
+  let running = true;
+  let simTime = 0;
+  let lastRAF = null;
+  let lastCRTField = -1;
+  let lastWeaveX = 0;
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function clear(ctx, color = '#000') {
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  function parityForField(fieldIndex) {
+    const topFirst = ui.fieldOrder.value === 'TFF';
+    const firstParity = topFirst ? 0 : 1;
+    return (fieldIndex & 1) ? 1 - firstParity : firstParity;
+  }
+
+  function motionX(t) {
+    const speed = Number(ui.speed.value);
+    const amplitude = W * 0.34;
+    const omega = speed / Math.max(1, amplitude);
+    return W * 0.5 + amplitude * Math.sin(t * omega);
+  }
+
+  function drawBackground(ctx) {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#07090d');
+    g.addColorStop(1, '#111723');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,.055)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= W; x += 40) {
+      ctx.beginPath();
+      ctx.moveTo(x + .5, 0);
+      ctx.lineTo(x + .5, H);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= H; y += 40) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + .5);
+      ctx.lineTo(W, y + .5);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = 'rgba(255,255,255,.035)';
+    ctx.fillRect(0, H - 48, W, 48);
+    ctx.fillStyle = 'rgba(255,255,255,.62)';
+    ctx.font = '16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillText('60p moving test pattern', 18, H - 18);
+  }
+
+  function drawScene(ctx, t) {
+    const pattern = ui.pattern.value;
+    const x = motionX(t);
+    const yMid = H * 0.47;
+
+    ctx.save();
+    ctx.clearRect(0, 0, W, H);
+    drawBackground(ctx);
+
+    if (pattern === 'bars') {
+      const baseY = 54;
+      const barH = 230;
+      const xs = [x - 56, x - 22, x + 14, x + 48, x + 74];
+      const ws = [20, 10, 30, 6, 3];
+      const shades = ['#f4f6fb', '#20242c', '#f4f6fb', '#b6bdca', '#f4f6fb'];
+      for (let i = 0; i < xs.length; i++) {
+        ctx.fillStyle = shades[i];
+        ctx.fillRect(Math.round(xs[i]), baseY, ws[i], barH);
+      }
+      ctx.strokeStyle = '#f4f6fb';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(Math.round(x - 80), baseY - 12, 180, barH + 24);
+    }
+
+    if (pattern === 'box') {
+      const boxW = 176;
+      const boxH = 92;
+      const bx = Math.round(x - boxW / 2);
+      const by = Math.round(yMid - boxH / 2);
+      ctx.fillStyle = '#f4f6fb';
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.fillStyle = '#11151d';
+      ctx.fillRect(bx + 14, by + 14, boxW - 28, boxH - 28);
+      ctx.fillStyle = '#f4f6fb';
+      ctx.font = 'bold 26px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.fillText('FIELD', bx + 43, by + 56);
+      ctx.fillStyle = '#f4f6fb';
+      ctx.fillRect(bx + 18, by + boxH + 18, boxW - 36, 10);
+    }
+
+    if (pattern === 'diagonal') {
+      ctx.save();
+      ctx.translate(x, yMid);
+      ctx.rotate(-0.58);
+      ctx.fillStyle = '#f4f6fb';
+      ctx.fillRect(-138, -18, 276, 36);
+      ctx.fillStyle = '#11151d';
+      ctx.fillRect(-112, -5, 224, 10);
+      ctx.restore();
+    }
+
+    if (pattern === 'ball') {
+      ctx.beginPath();
+      ctx.arc(x, yMid, 48, 0, Math.PI * 2);
+      ctx.fillStyle = '#f4f6fb';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x - 16, yMid - 14, 14, 0, Math.PI * 2);
+      ctx.fillStyle = '#11151d';
+      ctx.fill();
+      ctx.fillStyle = '#11151d';
+      ctx.fillRect(Math.round(x - 5), Math.round(yMid + 19), 46, 10);
+    }
+
+    ctx.restore();
+  }
+
+  function copyLine(dst, src, sy, dy = sy, alpha = 1) {
+    if (alpha !== 1) {
+      dst.save();
+      dst.globalAlpha = alpha;
+      dst.drawImage(src, 0, sy, W, 1, 0, dy, W, 1);
+      dst.restore();
+    } else {
+      dst.drawImage(src, 0, sy, W, 1, 0, dy, W, 1);
+    }
+  }
+
+  function copyParityLines(dst, src, parity, alpha = 1) {
+    dst.save();
+    dst.globalAlpha = alpha;
+    for (let y = parity; y < H; y += 2) {
+      dst.drawImage(src, 0, y, W, 1, 0, y, W, 1);
+    }
+    dst.restore();
+  }
+
+  function drawStaticScanlines(ctx, amount = 0.11) {
+    if (!ui.scanlines.checked) return;
+    ctx.save();
+    ctx.fillStyle = `rgba(0,0,0,${amount})`;
+    for (let y = 1; y < H; y += 2) ctx.fillRect(0, y, W, 1);
+    ctx.restore();
+  }
+
+  function overlay(ctx, lines) {
+    if (!ui.showLabels.checked) return;
+    ctx.save();
+    ctx.font = '14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textBaseline = 'top';
+    const pad = 9;
+    const lineH = 18;
+    const width = Math.max(...lines.map((s) => ctx.measureText(s).width)) + pad * 2;
+    const height = lines.length * lineH + pad * 2 - 2;
+    ctx.fillStyle = 'rgba(0,0,0,.62)';
+    ctx.fillRect(10, 10, width, height);
+    ctx.fillStyle = '#eef3ff';
+    for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], 10 + pad, 10 + pad + i * lineH);
+    ctx.restore();
+  }
+
+  function renderProgressive(t) {
+    drawScene(srcA.ctx, t);
+    c.progressive.drawImage(srcA.canvas, 0, 0);
+    overlay(c.progressive, [`source t=${t.toFixed(3)}s`, 'all lines: same time']);
+  }
+
+  function renderField(t) {
+    const fieldIndex = Math.floor(t * FIELD_RATE);
+    const parity = parityForField(fieldIndex);
+    const fieldTime = fieldIndex * FIELD_DT;
+    drawScene(srcA.ctx, fieldTime);
+    clear(c.field);
+    copyParityLines(c.field, srcA.canvas, parity, 1);
+    if (ui.scanlines.checked) {
+      c.field.save();
+      c.field.fillStyle = 'rgba(0,0,0,.58)';
+      for (let y = 1 - parity; y < H; y += 2) c.field.fillRect(0, y, W, 1);
+      c.field.restore();
+    }
+    overlay(c.field, [`field #${fieldIndex}`, parity === 0 ? 'top/even lines' : 'bottom/odd lines']);
+  }
+
+  function renderWeave(t) {
+    const frameIndex = ui.lcdHold.checked ? Math.floor(t * FRAME_RATE) : Math.floor(t * FIELD_RATE / 2);
+    const firstFieldIndex = frameIndex * 2;
+    const secondFieldIndex = firstFieldIndex + 1;
+    const p0 = parityForField(firstFieldIndex);
+    const p1 = parityForField(secondFieldIndex);
+    const t0 = firstFieldIndex * FIELD_DT;
+    const t1 = secondFieldIndex * FIELD_DT;
+
+    drawScene(srcA.ctx, t0);
+    drawScene(srcB.ctx, t1);
+    clear(c.weave);
+    copyParityLines(c.weave, srcA.canvas, p0, 1);
+    copyParityLines(c.weave, srcB.canvas, p1, 1);
+    drawStaticScanlines(c.weave, .055);
+
+    lastWeaveX = motionX((t0 + t1) * 0.5);
+    overlay(c.weave, [`weave frame #${frameIndex}`, `field #${firstFieldIndex} + #${secondFieldIndex}`, 'time gap: 1/60s']);
+  }
+
+  function renderBob(t) {
+    const fieldIndex = Math.floor(t * FIELD_RATE);
+    const parity = parityForField(fieldIndex);
+    const fieldTime = fieldIndex * FIELD_DT;
+    drawScene(srcA.ctx, fieldTime);
+
+    clear(fieldCompact.ctx);
+    for (let y = parity, row = 0; y < H; y += 2, row++) {
+      fieldCompact.ctx.drawImage(srcA.canvas, 0, y, W, 1, 0, row, W, 1);
+    }
+
+    clear(c.bob);
+    c.bob.save();
+    c.bob.imageSmoothingEnabled = true;
+    c.bob.drawImage(fieldCompact.canvas, 0, 0, W, HALF_H, 0, 0, W, H);
+    c.bob.restore();
+    drawStaticScanlines(c.bob, .05);
+    overlay(c.bob, [`bob from field #${fieldIndex}`, 'vertical interpolation']);
+  }
+
+  function resetCRT() {
+    clear(crtPhosphor.ctx);
+    lastCRTField = -1;
+  }
+
+  function fadeCRT(dt) {
+    const tau = Number(ui.persistence.value) / 1000;
+    const fadeAlpha = 1 - Math.exp(-clamp(dt, 0, 0.10) / tau);
+    crtPhosphor.ctx.save();
+    crtPhosphor.ctx.fillStyle = `rgba(0,0,0,${clamp(fadeAlpha, 0, .95)})`;
+    crtPhosphor.ctx.fillRect(0, 0, W, H);
+    crtPhosphor.ctx.restore();
+  }
+
+  function addCRTField(fieldIndex) {
+    const parity = parityForField(fieldIndex);
+    const fieldTime = fieldIndex * FIELD_DT;
+    drawScene(crtSource.ctx, fieldTime);
+    copyParityLines(crtPhosphor.ctx, crtSource.canvas, parity, 1);
+  }
+
+  function drawOptionalSweep(ctx, t) {
+    if (!ui.showSweep.checked) return;
+    const fieldIndex = Math.floor(t * FIELD_RATE);
+    const parity = parityForField(fieldIndex);
+    const phase = (t - fieldIndex * FIELD_DT) / FIELD_DT;
+    const y = parity + Math.floor(phase * HALF_H) * 2;
+    ctx.save();
+    const g = ctx.createLinearGradient(0, y - 3, 0, y + 3);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(.5, 'rgba(255,255,255,.16)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y - 3, W, 6);
+    ctx.restore();
+  }
+
+  function renderCRT(t, dt) {
+    fadeCRT(dt);
+
+    const currentField = Math.floor(t * FIELD_RATE);
+    if (lastCRTField < 0) {
+      // Warm start: fill a few past fields so the CRT panel does not begin as a half-empty screen.
+      const warmStart = Math.max(0, currentField - 3);
+      for (let f = warmStart; f <= currentField; f++) addCRTField(f);
+    } else {
+      const from = lastCRTField + 1;
+      const to = Math.min(currentField, lastCRTField + 6);
+      for (let f = from; f <= to; f++) addCRTField(f);
+    }
+    lastCRTField = currentField;
+
+    c.crt.drawImage(crtPhosphor.canvas, 0, 0);
+    drawStaticScanlines(c.crt, .045);
+    drawOptionalSweep(c.crt, t);
+    overlay(c.crt, [`field-sequential CRT`, `phosphor tau=${ui.persistence.value}ms`, ui.showSweep.checked ? 'scan sweep: visible aid' : 'scan sweep: hidden']);
+  }
+
+  function renderZoom() {
+    const cropW = 170;
+    const cropH = 96;
+    const x = clamp(Math.round(lastWeaveX - cropW / 2), 0, W - cropW);
+    const y = clamp(Math.round(H * 0.47 - cropH / 2), 0, H - cropH);
+    clear(c.zoom);
+    c.zoom.save();
+    c.zoom.imageSmoothingEnabled = false;
+    c.zoom.drawImage(canvas.weave, x, y, cropW, cropH, 0, 0, W, H);
+    c.zoom.restore();
+    c.zoom.save();
+    c.zoom.strokeStyle = 'rgba(255,255,255,.95)';
+    c.zoom.lineWidth = 3;
+    c.zoom.strokeRect(1.5, 1.5, W - 3, H - 3);
+    c.zoom.restore();
+    overlay(c.zoom, ['zoomed weave edge', 'line-to-line offset']);
+  }
+
+  function renderAll(dt) {
+    renderProgressive(simTime);
+    renderField(simTime);
+    renderCRT(simTime, dt);
+    renderWeave(simTime);
+    renderBob(simTime);
+    renderZoom();
+    updateText();
+  }
+
+  function updateText() {
+    ui.speedValue.textContent = `${ui.speed.value} px/s`;
+    ui.persistenceValue.textContent = `${ui.persistence.value} ms`;
+    ui.orderValue.textContent = ui.fieldOrder.value;
+    ui.timeValue.textContent = `t=${simTime.toFixed(3)}s`;
+    const fieldIndex = Math.floor(simTime * FIELD_RATE);
+    const weaveFrame = Math.floor(simTime * FRAME_RATE);
+    ui.status.innerHTML =
+      `<b>정상 관찰 포인트</b>: CRT 화면에서 가로줄이 천천히 위로 올라가면 안 됩니다. 기본값에서는 전자빔 sweep을 숨겨 ` +
+      `필드 순차 표시와 잔광의 통합 결과만 보여줍니다. ` +
+      `<code>LCD Weave</code>와 <code>Weave Edge 확대</code>에서는 서로 다른 시점의 field #${weaveFrame * 2} / #${weaveFrame * 2 + 1}이 한 장으로 합쳐져 combing이 보입니다. ` +
+      `<code>CRT</code>는 현재 field #${fieldIndex}를 순차적으로 갱신하고 이전 필드는 ${ui.persistence.value}ms 잔광으로 감쇠합니다. ` +
+      (ui.showSweep.checked ? `<span class="warn">Scan sweep 표시는 교육용 보조선입니다. 실제 관찰 화면처럼 보려면 끄는 편이 맞습니다.</span>` : ``);
+  }
+
+  function loop(now) {
+    if (lastRAF == null) lastRAF = now;
+    const realDt = clamp((now - lastRAF) / 1000, 0, 0.05);
+    lastRAF = now;
+
+    const dt = running ? realDt : 0;
+    if (running) simTime += dt;
+    renderAll(dt);
+    requestAnimationFrame(loop);
+  }
+
+  ui.pauseBtn.addEventListener('click', () => {
+    running = !running;
+    ui.pauseBtn.textContent = running ? 'Pause' : 'Play';
+  });
+
+  ui.stepBtn.addEventListener('click', () => {
+    if (running) {
+      running = false;
+      ui.pauseBtn.textContent = 'Play';
+    }
+    simTime += FIELD_DT;
+    renderAll(0);
+  });
+
+  ui.resetBtn.addEventListener('click', () => {
+    simTime = 0;
+    resetCRT();
+    renderAll(0);
+  });
+
+  ui.fieldOrder.addEventListener('change', () => {
+    resetCRT();
+    renderAll(0);
+  });
+
+  ui.persistence.addEventListener('input', () => renderAll(0));
+  ui.speed.addEventListener('input', () => updateText());
+  ui.pattern.addEventListener('change', () => {
+    resetCRT();
+    renderAll(0);
+  });
+
+  resetCRT();
+  renderAll(0);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
